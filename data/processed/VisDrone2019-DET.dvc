@@ -1,0 +1,6 @@
+outs:
+- md5: f32e4ce16844aa7a3f5c447d3ae86344.dir
+  size: 1643648720
+  nfiles: 14038
+  hash: md5
+  path: VisDrone2019-DET

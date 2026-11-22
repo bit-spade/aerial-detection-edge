@@ -16,6 +16,8 @@ dependencies = [
     "matplotlib>=3.8.0",
     "tqdm>=4.66.0",
     "pydantic>=2.6.0",
+    "ultralytics>=8.3.0",
+    "dvc>=3.50.0",
 ]
 
 [project.optional-dependencies]

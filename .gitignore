@@ -1,6 +1,8 @@
 # aerial-detection-edge
 # Python environment
 .venv/
+*.egg-info/
+src/*.egg-info/
 __pycache__/
 *.py[cod]
 *$py.class
@@ -11,7 +13,15 @@ __pycache__/
 htmlcov/
 
 # Data & Models
-data/
+data/*
+!data/**/*.dvc
+!data/**/.gitignore
+!data/processed/
+!data/raw/
+data/raw/*
+data/processed/*
+!data/processed/*.dvc
+!data/processed/**/.gitignore
 runs/
 models/
 *.pt

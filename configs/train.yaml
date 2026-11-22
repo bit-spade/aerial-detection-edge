@@ -1,0 +1,21 @@
+# Model training configuration for Kaggle GPU runner
+seed: 42
+
+model:
+  architecture: "yolo11n.pt"  # Ultralytics lightweight backbone for edge targets
+  imgsz: 640
+
+training:
+  epochs: 50
+  batch_size: 16
+  workers: 4
+  device: 0  # GPU device index on Kaggle (T4 or P100)
+  optimizer: "auto"
+  lr0: 0.01
+  lrf: 0.01
+  patience: 15
+  save_period: 10
+
+mlflow:
+  tracking_uri: "mlruns"
+  experiment_name: "aerial-detection-edge"

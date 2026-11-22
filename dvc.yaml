@@ -1,0 +1,36 @@
+stages:
+  prepare:
+    cmd: python -m aerial_edge.data.prepare --config configs/data.yaml
+    deps:
+      - configs/data.yaml
+      - src/aerial_edge/data/
+    outs:
+      - results/dataset_stats.csv
+
+  curate:
+    cmd: python -m aerial_edge.curation.run --config configs/curation.yaml
+    deps:
+      - configs/curation.yaml
+      - src/aerial_edge/curation/
+    outs:
+      - results/removed_duplicates.csv
+      - results/rarest_samples.csv
+
+  train:
+    cmd: python -m aerial_edge.train.run --config configs/train.yaml
+    deps:
+      - configs/train.yaml
+      - src/aerial_edge/train/
+
+  export:
+    cmd: python -m aerial_edge.export.run --config configs/train.yaml
+    deps:
+      - src/aerial_edge/export/
+
+  benchmark:
+    cmd: python -m aerial_edge.benchmark.run --config configs/benchmark.yaml
+    deps:
+      - configs/benchmark.yaml
+      - src/aerial_edge/benchmark/
+    outs:
+      - results/benchmark.csv

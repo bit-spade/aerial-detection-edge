@@ -1,0 +1,6 @@
+# Ignore intermediate raw outputs and temporary scratch files
+*
+# But track curated CSV tables and documentation
+!*.csv
+!results.md
+!.gitignore

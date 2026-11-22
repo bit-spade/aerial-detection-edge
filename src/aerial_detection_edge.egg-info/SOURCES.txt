@@ -1,0 +1,16 @@
+LICENSE
+README.md
+pyproject.toml
+src/aerial_detection_edge.egg-info/PKG-INFO
+src/aerial_detection_edge.egg-info/SOURCES.txt
+src/aerial_detection_edge.egg-info/dependency_links.txt
+src/aerial_detection_edge.egg-info/requires.txt
+src/aerial_detection_edge.egg-info/top_level.txt
+src/aerial_edge/__init__.py
+src/aerial_edge/benchmark/__init__.py
+src/aerial_edge/curation/__init__.py
+src/aerial_edge/data/__init__.py
+src/aerial_edge/export/__init__.py
+src/aerial_edge/train/__init__.py
+src/aerial_edge/utils/__init__.py
+tests/test_placeholder.py

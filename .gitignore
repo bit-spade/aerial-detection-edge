@@ -1,0 +1,31 @@
+# aerial-detection-edge
+# Python environment
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Data & Models
+data/
+runs/
+models/
+*.pt
+*.onnx
+mlruns/
+.dvc/cache/
+.dvc/tmp/
+
+# Results & artifacts (track specific csvs if desired, but ignore local caches/plots by default or track carefully)
+qdrant_storage/
+results/contact_sheet.jpg
+results/duplicates_histogram.png
+
+# IDE & OS
+.DS_Store
+.idea/
+.vscode/

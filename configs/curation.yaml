@@ -1,0 +1,22 @@
+# Embedding extraction, vector indexing, deduplication and anomaly detection
+seed: 42
+
+embedding:
+  model_name: "facebook/dinov2-small"
+  device: "mps"  # auto-fallback to cpu if mps is unavailable on Apple Silicon
+  batch_size: 32
+  cache_dir: "data/cache/embeddings"
+
+qdrant:
+  storage_path: "data/cache/qdrant_storage"
+  collection_name: "visdrone_train"
+  distance: "Cosine"
+
+curation:
+  # Cosine similarity threshold above which image pairs in train are flagged as near-duplicates
+  similarity_threshold: 0.95
+  # Number of nearest neighbors to evaluate local density / anomaly score
+  outlier_k: 10
+  # Number of lowest-density / rarest cases to export for visual inspection
+  n_rarest: 50
+  leakage_threshold: 0.95

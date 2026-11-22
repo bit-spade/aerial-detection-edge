@@ -1,0 +1,25 @@
+# Dataset preparation and label conversion configuration
+# Fix random seed for reproducibility across splits and calibration subsets
+seed: 42
+
+dataset:
+  name: "VisDrone2019-DET"
+  raw_dir: "data/raw/VisDrone2019-DET"
+  processed_dir: "data/processed/VisDrone2019-DET"
+  # VisDrone original classes:
+  # 0: ignored regions, 1: pedestrian, 2: people, 3: bicycle, 4: car, 5: van,
+  # 6: truck, 7: tricycle, 8: awning-tricycle, 9: bus, 10: motor, 11: others
+  # Standard YOLO benchmark mapping maps 10 target classes (1..10 to 0..9)
+  # and ignores 0 and 11.
+  num_classes: 10
+  class_names:
+    - "pedestrian"
+    - "people"
+    - "bicycle"
+    - "car"
+    - "van"
+    - "truck"
+    - "tricycle"
+    - "awning-tricycle"
+    - "bus"
+    - "motor"

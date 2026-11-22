@@ -1,0 +1,15 @@
+# Latency, throughput, and accuracy benchmark configuration
+seed: 42
+
+benchmark:
+  imgsz: 640
+  batch_size: 1
+  warmup_runs: 20
+  num_timed_runs: 100
+  # Simulated edge constraints (enforced via Docker container)
+  simulated_edge:
+    cpus: 2.0
+    memory: "2g"
+    device_label: "simulated edge (Docker 2 CPUs, 2GB RAM)"
+  host:
+    device_label: "host CPU (Apple Silicon ARM64)"

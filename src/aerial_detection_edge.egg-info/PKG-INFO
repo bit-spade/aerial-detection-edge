@@ -1,0 +1,22 @@
+Metadata-Version: 2.4
+Name: aerial-detection-edge
+Version: 0.1.0
+Summary: Aerial object detection pipeline optimized and quantized for simulated edge deployment.
+Requires-Python: <3.12,>=3.11
+Description-Content-Type: text/markdown
+License-File: LICENSE
+Requires-Dist: pyyaml>=6.0.1
+Requires-Dist: numpy<2.0.0,>=1.26.0
+Requires-Dist: pandas>=2.2.0
+Requires-Dist: pillow>=10.2.0
+Requires-Dist: matplotlib>=3.8.0
+Requires-Dist: tqdm>=4.66.0
+Requires-Dist: pydantic>=2.6.0
+Provides-Extra: dev
+Requires-Dist: pytest>=8.0.0; extra == "dev"
+Requires-Dist: ruff>=0.3.0; extra == "dev"
+Dynamic: license-file
+
+# aerial-detection-edge
+
+Aerial object detection pipeline optimized and quantized for simulated edge deployment.

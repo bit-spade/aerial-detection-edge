@@ -1,4 +1,4 @@
-"""Pipeline runner for Step 3: Data curation with DINOv2 and Qdrant.
+"""Pipeline runner for Data curation with DINOv2 and Qdrant.
 
 Why this script exists:
 Orchestrates embedding generation, vector indexing in local Qdrant, near-duplicate detection,

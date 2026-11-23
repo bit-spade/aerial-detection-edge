@@ -31,6 +31,8 @@ mlruns/
 .dvc/tmp/
 
 # Results & artifacts (track specific csvs if desired, but ignore local caches/plots by default or track carefully)
+mlflow.db
+mlruns/
 qdrant_storage/
 results/contact_sheet.jpg
 results/duplicates_histogram.png

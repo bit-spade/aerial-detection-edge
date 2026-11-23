@@ -17,5 +17,5 @@ training:
   save_period: 10
 
 mlflow:
-  tracking_uri: "mlruns"
+  tracking_uri: "sqlite:///mlflow.db"
   experiment_name: "aerial-detection-edge"

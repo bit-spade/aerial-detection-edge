@@ -13,18 +13,17 @@ from typing import NamedTuple
 
 from PIL import Image
 
-
 VISDRONE_CLASSES = [
-    "pedestrian",       # 1 -> 0
-    "people",           # 2 -> 1
-    "bicycle",          # 3 -> 2
-    "car",              # 4 -> 3
-    "van",              # 5 -> 4
-    "truck",            # 6 -> 5
-    "tricycle",         # 7 -> 6
-    "awning-tricycle",   # 8 -> 7
-    "bus",              # 9 -> 8
-    "motor",            # 10 -> 9
+    "pedestrian",  # 1 -> 0
+    "people",  # 2 -> 1
+    "bicycle",  # 3 -> 2
+    "car",  # 4 -> 3
+    "van",  # 5 -> 4
+    "truck",  # 6 -> 5
+    "tricycle",  # 7 -> 6
+    "awning-tricycle",  # 8 -> 7
+    "bus",  # 9 -> 8
+    "motor",  # 10 -> 9
 ]
 
 

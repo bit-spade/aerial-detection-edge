@@ -92,11 +92,7 @@ def test_convert_visdrone_file_end_to_end() -> None:
         img.save(img_path)
 
         # Annotations: 1 valid pedestrian, 1 ignored category (0), 1 valid car (cat 4)
-        ann_content = (
-            "10,10,20,30,1,1,0,0\n"
-            "0,0,50,50,1,0,0,0\n"
-            "40,40,30,30,1,4,0,0\n"
-        )
+        ann_content = "10,10,20,30,1,1,0,0\n0,0,50,50,1,0,0,0\n40,40,30,30,1,4,0,0\n"
         ann_path.write_text(ann_content)
 
         count = convert_visdrone_file(ann_path, img_path, out_path)

@@ -11,10 +11,14 @@ from typing import Any
 
 import mlflow
 import torch
-from ultralytics import YOLO
+from ultralytics import YOLO, settings
 
 from aerial_edge.train.dataset import generate_dataset_yaml
 from aerial_edge.utils.seed import fix_random_seeds
+
+# Disable Ultralytics' internal auto-MLflow callback so it does not collide
+# with explicit, parameter-controlled MLflow run lifecycle and artifact logging.
+settings.update({"mlflow": False})
 
 
 def get_training_device(requested_device: Any) -> Any:
@@ -124,7 +128,6 @@ def run_training(
             patience=patience,
             save_period=save_period,
             plots=True,
-            mlflow=False,  # Disable Ultralytics' internal auto-logger to prevent param overwriting collisions
         )
 
         # Extract final metrics

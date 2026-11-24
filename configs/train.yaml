@@ -6,7 +6,7 @@ model:
   imgsz: 640
 
 training:
-  epochs: 50
+  epochs: 25
   batch_size: 16
   workers: 4
   device: 0  # GPU device index on Kaggle (T4 or P100)

@@ -1,0 +1,3 @@
+experiment,train_images,epochs,seed,best_epoch,precision,recall,mAP50,mAP50-95
+Run A (Full Train Set),6471,25,42,25,0.4107,0.3123,0.2948,0.1624
+Run B (Curated / Deduped),6375,25,42,24,0.4156,0.3051,0.2919,0.1614

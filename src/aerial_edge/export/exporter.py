@@ -1,10 +1,9 @@
+import shutil
 from pathlib import Path
 from typing import Any
-import shutil
+
 import torch
 from ultralytics import YOLO
-import onnx
-from onnxconverter_common import float16
 
 
 def get_exporting_device(requested_device: Any) -> Any:
@@ -16,31 +15,53 @@ def get_exporting_device(requested_device: Any) -> Any:
     return "cpu"
 
 
-def export_to_onnx(model_path: Path, output_path: Path, imgsz: int=640, device: str="cpu") -> Path:
+def export_to_onnx(
+    model_path: Path,
+    output_path: Path,
+    imgsz: int = 640,
+    half: bool = False,
+    device: str = "cpu",
+) -> Path:
+    """Export PyTorch YOLO model directly to ONNX format (FP32 or native FP16).
+
+    Why this function exists:
+    Exporting directly from PyTorch with `half=True` ensures that YOLO's upsampling
+    operators (Resize nodes at layers 11 and 14) are exported with valid half-precision
+    tensors without introducing illegal Float/Float16 Cast mismatches.
+    """
     model = YOLO(model_path)
 
-    model_path = model.export(
+    # Use modern 'quantize=16' to avoid 'half' deprecation in newer Ultralytics
+    exported_path = model.export(
         format="onnx",
         imgsz=imgsz,
         dynamic=False,
         simplify=True,
-        device=get_exporting_device(device),
+        quantize=16 if half else None,
+        device=device,
     )
 
-    model_path = Path(model_path)
+    exported_path = Path(exported_path).resolve()
+    target_path = output_path.resolve()
 
-    if model_path.resolve() == output_path.resolve():
-        return output_path
-
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(model_path, output_path)
+    if exported_path != target_path:
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(str(exported_path), str(target_path))
 
     return output_path
 
 
-def convert_to_fp16(input_onnx_path: Path, output_onnx_path: Path) -> Path:
-    model = onnx.load(str(input_onnx_path))
-    model_fp16 = float16.convert_float_to_float16(model, keep_io_types=True)
-    onnx.save(model_fp16, str(output_onnx_path))
-
-    return output_onnx_path
+def convert_to_fp16(
+    model_path: Path,
+    output_onnx_path: Path,
+    imgsz: int = 640,
+    device: str = "cpu",
+) -> Path:
+    """Generate an FP16 ONNX model natively from the trained PyTorch weights."""
+    return export_to_onnx(
+        model_path=model_path,
+        output_path=output_onnx_path,
+        imgsz=imgsz,
+        half=True,
+        device=device,
+    )

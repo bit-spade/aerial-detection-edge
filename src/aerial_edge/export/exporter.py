@@ -1,3 +1,12 @@
+"""ONNX export and FP16 conversion utilities.
+
+Why this module exists:
+PyTorch models carry Python runtime overhead and dynamic graphs. Exporting to ONNX
+creates a static computational graph optimized for inference with ONNX Runtime.
+Exporting FP16 directly via PyTorch (`quantize=16`) ensures Resize/Upsample operators
+are correctly typed without broken Float32/Float16 Cast mismatches.
+"""
+
 import shutil
 from pathlib import Path
 from typing import Any

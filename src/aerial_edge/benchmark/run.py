@@ -130,6 +130,12 @@ def main() -> None:
         help="Path to save benchmark results CSV.",
     )
     parser.add_argument(
+        "--accuracy-csv",
+        type=Path,
+        default=None,
+        help="Path to quantization accuracy CSV (defaults to quantization_accuracy.csv next to output-csv).",
+    )
+    parser.add_argument(
         "--simulated-edge",
         action="store_true",
         help="Flag to benchmark under simulated edge constraints (2 threads).",
@@ -172,7 +178,11 @@ def main() -> None:
         metrics = run_benchmarking(path, config, num_threads=num_threads)
         variants[name] = (path, metrics)
 
-    accuracy_csv = project_root / "results" / "quantization_accuracy.csv"
+    accuracy_csv = (
+        args.accuracy_csv
+        if args.accuracy_csv is not None
+        else args.output_csv.parent / "quantization_accuracy.csv"
+    )
     summary_df = save_benchmarking_summary(
         variants=variants,
         accuracy_csv_path=accuracy_csv,

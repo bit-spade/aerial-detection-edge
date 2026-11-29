@@ -8,6 +8,7 @@ benchmark:
   num_timed_runs: 100
   # Simulated edge constraints (enforced via Docker container)
   simulated_edge:
+    threads: 2
     cpus: 2.0
     memory: "2g"
     device_label: "simulated edge (Docker 2 CPUs, 2GB RAM)"

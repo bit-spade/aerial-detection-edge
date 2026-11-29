@@ -1,3 +1,205 @@
-# aerial-detection-edge
+# Aerial Detection Edge: Drone Vision Optimization Pipeline
 
-Aerial object detection pipeline optimized and quantized for simulated edge deployment.
+An end-to-end edge computer vision pipeline designed for real-time object detection in aerial drone imagery. Built around the **VisDrone2019-DET** benchmark, this project covers the full engineering lifecycle: embedding-based data curation, reproducible YOLO training, static ONNX quantization, and latency benchmarking under simulated edge hardware constraints (Docker limited to 2 CPUs and 2 GB RAM).
+
+---
+
+## The Problem: Drone Vision on Edge Hardware
+
+Deploying object detection on commercial drones or edge compute modules (e.g. Raspberry Pi, low-power companion computers, or budget ARM SBCs) introduces two primary bottlenecks:
+
+1. **Tiny Object Domination**: Drone cameras operate at high altitudes and wide angles. In VisDrone, **60.5% of objects are smaller than 32×32 pixels** (cars, pedestrians, bicycles). Standard downscaling to 640×640 reduces tiny features to just a handful of pixels.
+2. **Compute & Thermal Envelopes**: Drone companion computers operate under strict size, weight, and power (SWaP) constraints. FP32 models struggle to hit 30 FPS on multi-core CPU budgets without throttling or draining flight batteries.
+
+This project investigates how far we can push a lightweight detector (**YOLO11n**, 2.6M parameters) using data-centric curation and mixed-precision INT8 quantization to cross the **30 FPS real-time threshold** on a 2-CPU constraint while preserving small-object detection accuracy.
+
+---
+
+## Key Results at a Glance
+
+### 1. Edge Benchmark Comparison (Batch Size = 1)
+All latency and throughput numbers are measured using ONNX Runtime with monotonic timers (`time.perf_counter`), 20 un-timed warmups, and 100 timed iterations.
+
+| Variant | Precision | Model Size | mAP50 | mAP50-95 | Host Median (Apple Silicon) | Host FPS | Edge Median (Docker 2 CPUs, 2GB) | Edge p95 | Edge FPS |
+|---|---|---|---|---|---|---|---|---|---|
+| `onnx_fp32` | FP32 | 10.18 MB | 0.2847 | 0.1599 | 15.04 ms | 66.5 | 44.46 ms | 46.91 ms | 22.5 |
+| `onnx_fp16` | FP16 | 5.14 MB | 0.2847 | 0.1599 | 15.21 ms | 65.7 | 44.55 ms | 45.51 ms | 22.4 |
+| `onnx_int8_naive` | INT8 (Full) | 3.07 MB | 0.0000 | 0.0000 | 11.57 ms | 86.4 | 17.53 ms | 18.35 ms | 57.0 |
+| **`onnx_int8_mixed`** | **INT8 (Mixed)** | **4.31 MB** | **0.2750** | **0.1547** | **14.14 ms** | **70.7** | **27.26 ms** | **28.31 ms** | **36.7** |
+
+> **Key Edge Finding**: On 2 CPUs, FP32 falls short of video frame rates at 22.5 FPS. Naive INT8 quantization runs at 57 FPS but causes total regression collapse (0.0000 mAP). By selectively keeping the detection head in FP32 and quantizing the backbone and neck to INT8, **`onnx_int8_mixed` achieves 36.7 FPS (27.26 ms)**—a **1.63× speedup** that crosses the 30 FPS real-time barrier while retaining **96.7% of baseline accuracy** (only a 0.0052 drop in mAP50-95).
+
+---
+
+### 2. Data Curation & Training Comparison (Kaggle T4, 25 Epochs)
+
+| Experiment | Training Images | Removed Duplicates | Val Leakage Pairs | Best Epoch | Precision | Recall | mAP50 | mAP50-95 |
+|---|---|---|---|---|---|---|---|---|
+| **Run A (Full Train)** | 6,471 | 0 | 9 | 25 | 0.4107 | 0.3123 | 0.2948 | 0.1624 |
+| **Run B (Curated / Deduped)** | 6,375 | 96 (1.48%) | 9 | 24 | 0.4156 | 0.3051 | 0.2919 | 0.1614 |
+
+> **Curation Finding**: Removing 96 near-duplicate consecutive video frames via DINOv2 cosine similarity saved training time while maintaining detection performance (0.1614 vs 0.1624 mAP50-95) and slightly increasing precision (0.4156 vs 0.4107).
+
+---
+
+## Architecture & Engineering Pipeline
+
+```
+Raw VisDrone Videos / Frames
+            │
+            ▼
+┌────────────────────────────────────────┐
+│ 1. Data Processing & DVC Pipeline      │
+│  - Convert 8-col VisDrone to YOLO      │
+│  - Filter ignored classes (0 & 11)     │
+│  - Calculate bbox size distribution    │
+└───────────────────┬────────────────────┘
+                    │
+                    ▼
+┌────────────────────────────────────────┐
+│ 2. Embedding-Based Curation (DINOv2)   │
+│  - Extract 384-d L2-normalized vectors │
+│  - Index into local Qdrant collection  │
+│  - Prune near-duplicate frames (>0.95) │
+│  - Identify train/val video leakage    │
+└───────────────────┬────────────────────┘
+                    │
+                    ▼
+┌────────────────────────────────────────┐
+│ 3. Model Training & MLflow Tracking    │
+│  - YOLO11n on curated train set        │
+│  - Fixed seed (42), SGD, 25 epochs     │
+│  - Log parameters & metrics to SQLite  │
+└───────────────────┬────────────────────┘
+                    │
+                    ▼
+┌────────────────────────────────────────┐
+│ 4. ONNX Export & Calibration Engine    │
+│  - Export FP32 static ONNX [1,3,640,640]│
+│  - Static QDQ calibration (200 images) │
+│  - Layer exclusion (exclude /model.23) │
+└───────────────────┬────────────────────┘
+                    │
+                    ▼
+┌────────────────────────────────────────┐
+│ 5. Simulated Edge Benchmarking         │
+│  - Docker container (2 CPUs, 2GB RAM)  │
+│  - Monotonic clock timing, batch size 1│
+│  - Export benchmark.csv                │
+└────────────────────────────────────────┘
+```
+
+---
+
+## Deep Dive: What Went Wrong & Engineering Lessons
+
+### 1. The INT8 Detection Head Collapse (0.0000 mAP)
+When running initial static INT8 quantization on the exported ONNX model, validation mAP dropped to flat zero.
+- **Root Cause**: YOLO detection heads (`/model.23` in YOLO11) output direct bounding-box center offsets (`cx, cy`) and dimensions (`w, h`) across multi-scale feature strides (8, 16, 32). These regression values have high dynamic ranges and are extremely sensitive to quantization clipping. Forcing them into symmetric 8-bit integers (`[-128, 127]`) collapsed all predicted coordinates to zero.
+- **Solution**: Implemented selective node exclusion in `src/aerial_edge/export/quantize.py`. We extract all operator nodes associated with `/model.23` and keep them in FP32, while allowing all convolutional layers in the backbone and PAN-FPN neck to be quantized to INT8. This recovered mAP from 0.0000 back to 0.1547 (within 0.5% of baseline) while keeping the 38.7% latency reduction.
+
+### 2. Video Frame Leakage Between Splits
+Drones capture video at 30+ frames per second. Naively splitting drone sequences into random train/validation sets leads to massive data leakage, as adjacent frames from the exact same flight segment appear in both sets.
+- By computing cosine similarity between train and val embeddings in Qdrant, we identified 9 leaked pairs from identical flight trajectories. Flagging these prevented false confidence in validation metrics.
+
+### 3. Resolution vs. Latency Tradeoff
+Over 60% of ground-truth objects in VisDrone are smaller than 32×32 px. While downsampling images to 640×640 allowed us to achieve 36.7 FPS on 2 CPUs, it physically destroys small-object details (many pedestrians become 2×3 pixel patches).
+- **Future Extension**: For deployment on hardware with dedicated NPUs/GPUs (such as an NVIDIA Jetson Orin Nano), the logical progression is to implement **SAHI (Slicing Aided Hyper Inference)** or train at 1280×1280 resolution. Slicing maintains high resolution for tiny targets without resizing artifacts.
+
+---
+
+## Project Structure
+
+```
+aerial-detection-edge/
+├── configs/                     # Config-driven experiments
+│   ├── benchmark.yaml           # Latency iterations & edge resource constraints
+│   ├── curate.yaml              # DINOv2 model & cosine similarity thresholds
+│   ├── data.yaml                # Raw paths, splits, and size bins (<32px, 32-96px, >96px)
+│   ├── export.yaml              # Calibration dataset size and exclusion rules
+│   └── train.yaml               # Training hyperparameters & MLflow URI
+├── docker/
+│   ├── Dockerfile.inference     # Minimal Debian runtime for ARM64 CPU benchmarking
+│   └── run_benchmark.sh         # One-click cgroup-constrained edge evaluation
+├── models/                      # Exported weights & ONNX graphs
+├── results/                     # Tracked experimental artifacts & CSV reports
+│   ├── benchmark.csv            # Final consolidated host vs edge numbers
+│   ├── dataset_stats.csv        # Bbox scale breakdown
+│   ├── quantization_accuracy.csv# mAP across FP32, FP16, and INT8 variants
+│   ├── training_comparison.csv  # Run A vs Run B comparison
+│   └── val_leakage_pairs.csv    # Cross-split leakage pairs
+├── src/aerial_edge/
+│   ├── benchmark/               # Latency profiling & summary merging
+│   ├── curation/                # DINOv2 embedding extractor & Qdrant indexer
+│   ├── data/                    # VisDrone to YOLO conversion & stats
+│   ├── export/                  # ONNX export & mixed-precision QDQ quantizer
+│   └── train/                   # YOLO11n trainer & MLflow tracking
+└── tests/                       # 15 unit tests covering conversion, curation, export, benchmark
+```
+
+---
+
+## Reproducing the Project
+
+### 1. Prerequisites & Installation
+This project uses [uv](https://github.com/astral-sh/uv) for fast, deterministic dependency resolution on Python 3.11.
+
+```bash
+# Clone the repository
+git clone https://github.com/andriipikuza/aerial-detection-edge.git
+cd aerial-detection-edge
+
+# Create virtual environment and sync dependencies
+uv venv .venv --python 3.11
+source .venv/bin/activate
+uv pip install -e ".[dev]"
+```
+
+### 2. Run Quality Checks
+```bash
+# Lint and format check
+ruff check .
+ruff format --check .
+
+# Run full test suite (15 unit tests)
+pytest tests/
+```
+
+### 3. Data Preparation & Curation
+```bash
+# Convert VisDrone annotations and generate size distributions
+python -m aerial_edge.data.prepare
+
+# Run DINOv2 embedding extraction and Qdrant deduplication
+python -m aerial_edge.curation.curate
+```
+
+### 4. ONNX Export & Calibration
+```bash
+# Export FP32, FP16, and generate calibrated mixed-precision INT8 model
+python -m aerial_edge.export.run
+```
+
+### 5. Benchmark: Host CPU vs. Simulated Edge
+
+#### Host CPU Benchmark:
+```bash
+python -m aerial_edge.benchmark.run
+```
+
+#### Simulated Edge Benchmark (Docker 2 CPUs, 2 GB RAM):
+```bash
+./docker/run_benchmark.sh
+```
+
+Both runs append to `results/benchmark.csv`, creating the complete comparison table.
+
+---
+
+## Tech Stack & Standards
+- **Model**: YOLO11n (Ultralytics)
+- **Embeddings & Vector Search**: `facebook/dinov2-small` (PyTorch) + Qdrant (in-memory / local storage)
+- **Export & Quantization**: ONNX, ONNX Runtime (`CPUExecutionProvider`), QDQ static calibration
+- **Edge Simulation**: Docker (cgroups v2 CPU and memory limits)
+- **Tracking & Versioning**: DVC (data artifacts), MLflow (experiment runs)
+- **Tooling**: `uv`, `ruff`, `pytest`, `pandas`, `pyyaml`

@@ -7,6 +7,8 @@ and normalizing them to unit length, cosine similarity directly corresponds to i
 This enables efficient vector search, duplicate detection, and outlier mining.
 """
 
+import hashlib
+import json
 from pathlib import Path
 
 import numpy as np
@@ -43,6 +45,20 @@ def get_optimal_device(requested_device: str = "mps") -> torch.device:
     return torch.device("cpu")
 
 
+def _compute_cache_key(image_paths: list[Path], model_name: str) -> str:
+    """Compute a stable fingerprint for a set of images + model name.
+
+    Why this function exists:
+    A cache hit is only valid when the same images (same paths and mtimes) were embedded
+    with the same model. Without this check, adding/removing images or upgrading the model
+    silently returns stale vectors, corrupting deduplication and leakage results.
+    The key is a SHA-256 digest of sorted (path, mtime) pairs and the model name.
+    """
+    entries = sorted((str(p), p.stat().st_mtime) for p in image_paths)
+    payload = json.dumps({"model": model_name, "files": entries}, sort_keys=True)
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
 def extract_dinov2_embeddings(
     image_paths: list[Path],
     model_name: str = "facebook/dinov2-small",
@@ -52,14 +68,20 @@ def extract_dinov2_embeddings(
 ) -> tuple[np.ndarray, list[str]]:
     """Extract L2-normalized DINOv2 embeddings for a list of images.
 
-    If cache_path exists, loads directly from disk.
+    If cache_path exists and its fingerprint matches the current images + model,
+    loads directly from disk. Otherwise re-extracts and overwrites the cache.
     Returns:
         embeddings: np.ndarray of shape (N, 384), float32, unit-norm.
         filenames: list of image filenames corresponding to each row.
     """
     if cache_path and cache_path.exists():
         data = np.load(cache_path, allow_pickle=True)
-        return data["embeddings"], data["filenames"].tolist()
+        stored_key = str(data.get("cache_key", "")) if "cache_key" in data else ""
+        current_key = _compute_cache_key(image_paths, model_name)
+        if stored_key == current_key:
+            return data["embeddings"], data["filenames"].tolist()
+        # Cache is stale (images changed, model changed, or paths changed) — re-extract.
+        print(f"Cache at {cache_path} is stale (fingerprint mismatch). Re-extracting embeddings.")
 
     device = get_optimal_device(device_name)
     processor = AutoImageProcessor.from_pretrained(model_name)
@@ -110,6 +132,12 @@ def extract_dinov2_embeddings(
 
     if cache_path:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(cache_path, embeddings=embeddings, filenames=np.array(filenames))
+        cache_key = _compute_cache_key(image_paths, model_name)
+        np.savez_compressed(
+            cache_path,
+            embeddings=embeddings,
+            filenames=np.array(filenames),
+            cache_key=np.array(cache_key),
+        )
 
     return embeddings, filenames

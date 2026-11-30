@@ -1,6 +1,9 @@
 # Embedding extraction, vector indexing, deduplication and anomaly detection
 seed: 42
 
+dataset:
+  processed_dir: "data/processed/VisDrone2019-DET"
+
 embedding:
   model_name: "facebook/dinov2-small"
   device: "mps"  # auto-fallback to cpu if mps is unavailable on Apple Silicon

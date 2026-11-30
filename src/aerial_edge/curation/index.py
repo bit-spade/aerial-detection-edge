@@ -20,8 +20,9 @@ def build_or_load_index(
     embeddings: np.ndarray,
     filenames: list[str],
     recreate: bool = False,
+    distance: str = "Cosine",
 ) -> QdrantClient:
-    """Build or open a local Qdrant collection indexed with cosine distance.
+    """Build or open a local Qdrant collection indexed with the configured distance metric.
 
     Args:
         storage_path: Directory path for Qdrant SQLite/storage files.
@@ -29,7 +30,11 @@ def build_or_load_index(
         embeddings: Array of shape (N, dim), normalized.
         filenames: List of image filenames (stored in payload).
         recreate: Whether to overwrite existing collection.
+        distance: Distance metric name as a string (e.g. "Cosine", "Dot", "Euclid").
+                  Resolved to a qdrant_client Distance enum at call time so the
+                  configured value from curation.yaml is actually respected.
     """
+    distance_enum = Distance[distance.upper()]
     storage_path.mkdir(parents=True, exist_ok=True)
     client = QdrantClient(path=str(storage_path))
 
@@ -43,7 +48,7 @@ def build_or_load_index(
     dim = embeddings.shape[1]
     client.create_collection(
         collection_name=collection_name,
-        vectors_config=VectorParams(size=dim, distance=Distance.COSINE),
+        vectors_config=VectorParams(size=dim, distance=distance_enum),
     )
 
     batch_size = 256

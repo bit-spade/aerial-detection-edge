@@ -73,7 +73,16 @@ def run_training(
     dataset_root = Path(
         config.get("dataset", {}).get("processed_dir", "data/processed/VisDrone2019-DET")
     )
-    val_spec = config.get("dataset", {}).get("val_list", "images/val")
+    val_spec_raw = config.get("dataset", {}).get("val_list", "images/val")
+    # If val_list points to a .txt file, resolve it to an absolute path so
+    # Ultralytics does not incorrectly prepend the dataset_root to it.
+    # Relative folder specs (e.g. "images/val") are left as-is so YOLO
+    # resolves them against 'path' in the generated YAML as expected.
+    if str(val_spec_raw).endswith(".txt"):
+        val_spec: str | Path = Path(val_spec_raw).resolve()
+    else:
+        val_spec = val_spec_raw
+
     if train_list:
         train_spec = Path(train_list).resolve()
         effective_run_name = run_name or "run_b_deduped"

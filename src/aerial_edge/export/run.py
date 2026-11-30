@@ -6,10 +6,12 @@ naive INT8, and mixed-precision INT8, then evaluates all 4 variants on the VisDr
 validation set using identical metrics (mAP50, mAP50-95) to quantify precision tradeoffs.
 """
 
+import argparse
 from itertools import islice
 from pathlib import Path
 
 import pandas as pd
+import yaml
 from ultralytics import YOLO
 
 from aerial_edge.export.exporter import convert_to_fp16, export_to_onnx
@@ -53,9 +55,9 @@ def run(
     convert_to_fp16(model_path, model_onnx_fp16_path, imgsz=imgsz, device=device)
 
 
-def evaluate_onnx(model_path: Path, data_yaml: Path) -> dict[str, float]:
+def evaluate_onnx(model_path: Path, data_yaml: Path, imgsz: int) -> dict[str, float]:
     model = YOLO(str(model_path), task="detect")
-    metrics = model.val(data=str(data_yaml), imgsz=640, device="cpu")
+    metrics = model.val(data=str(data_yaml), imgsz=imgsz, device="cpu")
     return {
         "mAP50": float(metrics.box.map50),
         "mAP50-95": float(metrics.box.map),
@@ -100,27 +102,46 @@ def save_quantization_summary(
     return df
 
 
-if __name__ == "__main__":
+def main() -> None:
+    """CLI entrypoint for ONNX export, quantization, and evaluation."""
+    parser = argparse.ArgumentParser(
+        description="Export YOLO model to ONNX variants and evaluate quantization accuracy."
+    )
+    parser.add_argument(
+        "--config",
+        type=str,
+        default="configs/export.yaml",
+        help="Path to export configuration YAML.",
+    )
+    args = parser.parse_args()
+
+    with open(args.config, encoding="utf-8") as f:
+        config = yaml.safe_load(f)
+
     project_root_path = Path(__file__).resolve().parents[3]
 
-    models_path = project_root_path / "models"
-    model_path = models_path / "best.pt"
-    model_onnx_path = models_path / "best.onnx"
-    model_onnx_fp16_path = models_path / "best_fp16.onnx"
-    model_onnx_int8_naive_path = models_path / "best_int8_naive.onnx"
-    model_onnx_int8_mixed_path = models_path / "best_int8_mixed.onnx"
+    model_path = project_root_path / config["model"]["weights"]
+    imgsz = int(config["model"]["imgsz"])
+    device = config["model"]["device"]
 
-    data_curated_path = project_root_path / "data" / "curated"
-    train_deduped_path = data_curated_path / "train_deduped.txt"
-    with open(train_deduped_path, encoding="utf-8") as file:
-        clean_lines = (line.strip() for line in file if line.strip())
+    model_onnx_path = project_root_path / config["export"]["onnx_fp32"]
+    model_onnx_fp16_path = project_root_path / config["export"]["onnx_fp16"]
+    model_onnx_int8_naive_path = project_root_path / config["export"]["onnx_int8_naive"]
+    model_onnx_int8_mixed_path = project_root_path / config["export"]["onnx_int8_mixed"]
+
+    train_list_path = project_root_path / config["calibration"]["train_list"]
+    n_cal = int(config["calibration"]["n_images"])
+    with open(train_list_path, encoding="utf-8") as f:
+        clean_lines = (line.strip() for line in f if line.strip())
         calibration_image_paths = [
             Path(p) if Path(p).is_absolute() else project_root_path / p
-            for p in islice(clean_lines, 200)
+            for p in islice(clean_lines, n_cal)
         ]
 
-    runs_path = project_root_path / "runs"
-    data_yaml_path = runs_path / "train" / "visdrone_run_b_deduped.yaml"
+    data_yaml_path = project_root_path / config["output"]["data_yaml"]
+    output_csv_path = project_root_path / config["output"]["accuracy_csv"]
+    dataset_root = project_root_path / config["dataset"]["processed_dir"]
+    val_spec = config["dataset"].get("val_list", "images/val")
 
     run(
         model_path=model_path,
@@ -129,40 +150,40 @@ if __name__ == "__main__":
         model_onnx_int8_naive_path=model_onnx_int8_naive_path,
         model_onnx_int8_mixed_path=model_onnx_int8_mixed_path,
         calibration_image_paths=calibration_image_paths,
-        device="cpu",
+        imgsz=imgsz,
+        device=device,
     )
 
     generate_dataset_yaml(
         output_yaml_path=data_yaml_path,
-        dataset_root=project_root_path / "data" / "processed" / "VisDrone2019-DET",
+        dataset_root=dataset_root,
         train_spec="images/train",
-        val_spec="images/val",
+        val_spec=val_spec,
     )
 
     variants = {
-        "onnx_fp32": (
-            model_onnx_path,
-            evaluate_onnx(model_onnx_path, data_yaml_path),
-        ),
+        "onnx_fp32": (model_onnx_path, evaluate_onnx(model_onnx_path, data_yaml_path, imgsz)),
         "onnx_fp16": (
             model_onnx_fp16_path,
-            evaluate_onnx(model_onnx_fp16_path, data_yaml_path),
+            evaluate_onnx(model_onnx_fp16_path, data_yaml_path, imgsz),
         ),
         "onnx_int8_naive": (
             model_onnx_int8_naive_path,
-            evaluate_onnx(model_onnx_int8_naive_path, data_yaml_path),
+            evaluate_onnx(model_onnx_int8_naive_path, data_yaml_path, imgsz),
         ),
         "onnx_int8_mixed": (
             model_onnx_int8_mixed_path,
-            evaluate_onnx(model_onnx_int8_mixed_path, data_yaml_path),
+            evaluate_onnx(model_onnx_int8_mixed_path, data_yaml_path, imgsz),
         ),
     }
 
-    output_csv_path = project_root_path / "results" / "quantization_accuracy.csv"
     df = save_quantization_summary(
         variants=variants,
         output_path=output_csv_path,
         baseline_variant="onnx_fp32",
     )
-
     print(df)
+
+
+if __name__ == "__main__":
+    main()

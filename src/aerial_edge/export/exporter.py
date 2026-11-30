@@ -8,6 +8,7 @@ are correctly typed without broken Float32/Float16 Cast mismatches.
 """
 
 import shutil
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -38,24 +39,26 @@ def export_to_onnx(
     operators (Resize nodes at layers 11 and 14) are exported with valid half-precision
     tensors without introducing illegal Float/Float16 Cast mismatches.
     """
-    model = YOLO(model_path)
-
-    # Use modern 'quantize=16' to avoid 'half' deprecation in newer Ultralytics
-    exported_path = model.export(
-        format="onnx",
-        imgsz=imgsz,
-        dynamic=False,
-        simplify=True,
-        quantize=16 if half else None,
-        device=device,
-    )
-
-    exported_path = Path(exported_path).resolve()
     target_path = output_path.resolve()
+    target_path.parent.mkdir(parents=True, exist_ok=True)
 
-    if exported_path != target_path:
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(str(exported_path), str(target_path))
+    # Ultralytics writes an ONNX file adjacent to the weights by default.  Export
+    # from a temporary copy so the FP16 export cannot overwrite the FP32 artifact
+    # (both source from the same `best.pt` filename).
+    with tempfile.TemporaryDirectory(prefix="onnx-export-", dir=target_path.parent) as tmp_dir:
+        staged_weights = Path(tmp_dir) / model_path.name
+        shutil.copy2(model_path, staged_weights)
+        exported_path = Path(
+            YOLO(staged_weights).export(
+                format="onnx",
+                imgsz=imgsz,
+                dynamic=False,
+                simplify=True,
+                quantize=16 if half else None,
+                device=device,
+            )
+        )
+        shutil.copy2(exported_path, target_path)
 
     return output_path
 

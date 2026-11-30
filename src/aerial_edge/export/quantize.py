@@ -22,6 +22,36 @@ from onnxruntime.quantization import (
 from PIL import Image
 
 
+def letterbox(image: Image.Image, target_size: int) -> np.ndarray:
+    """Resize image with letterboxing to match Ultralytics preprocessing.
+
+    Why this function exists:
+    Ultralytics validation pipeline uses letterboxing (scale-then-pad) to preserve
+    aspect ratio. Using plain square resize for calibration produces different spatial
+    statistics, miscalibrating INT8 activation ranges. This function replicates the
+    letterbox transform so calibration geometry exactly matches inference geometry.
+
+    Returns:
+        Float32 CHW array in [0, 1], ready for the ONNX model input.
+    """
+    orig_w, orig_h = image.size
+    scale = target_size / max(orig_w, orig_h)
+    new_w = int(round(orig_w * scale))
+    new_h = int(round(orig_h * scale))
+
+    resized = image.resize((new_w, new_h), Image.Resampling.BILINEAR)
+
+    # Pad to square with grey (114/255 is Ultralytics default pad value)
+    canvas = Image.new("RGB", (target_size, target_size), (114, 114, 114))
+    pad_x = (target_size - new_w) // 2
+    pad_y = (target_size - new_h) // 2
+    canvas.paste(resized, (pad_x, pad_y))
+
+    arr = np.array(canvas, dtype=np.float32) / 255.0  # (H, W, 3)
+    arr = np.transpose(arr, (2, 0, 1))  # (3, H, W)
+    return arr
+
+
 def get_nodes_to_exclude(onnx_path: Path) -> list[str]:
     """Identify sensitive final detection head nodes to keep in FP32.
 
@@ -63,11 +93,12 @@ class VisDroneCalibrationDataReader(CalibrationDataReader):
         self.index += 1
         with Image.open(image_path) as img:
             img = img.convert("RGB")
-            img = img.resize((self.imgsz, self.imgsz), Image.Resampling.LANCZOS)
+            # Use letterboxing to match Ultralytics inference preprocessing exactly.
+            # Plain square resize (the previous approach) changed the aspect ratio,
+            # which shifted activation value distributions and miscalibrated INT8 ranges.
+            arr = letterbox(img, self.imgsz)  # (3, imgsz, imgsz), float32 in [0,1]
 
-        arr = np.array(img, dtype=np.float32) / 255.0  # (640, 640, 3), range [0, 1]
-        arr = np.transpose(arr, (2, 0, 1))  # (3, 640, 640)
-        arr = np.expand_dims(arr, axis=0)  # (1, 3, 640, 640)
+        arr = np.expand_dims(arr, axis=0)  # (1, 3, imgsz, imgsz)
         return {self.input_name: arr}
 
 

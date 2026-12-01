@@ -1,5 +1,12 @@
 # Aerial Detection Edge: Drone Vision Optimization Pipeline
 
+![Python](https://img.shields.io/badge/python-3.11+-blue.svg)
+![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)
+![Qdrant](https://img.shields.io/badge/Qdrant-Vector%20Search-dc244c.svg)
+![ONNX Runtime](https://img.shields.io/badge/ONNX%20Runtime-CPU%20%7C%20INT8-orange.svg)
+![Docker](https://img.shields.io/badge/docker-2%20CPUs%20%7C%202GB-2496ED.svg?logo=docker&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-green.svg)
+
 An end-to-end edge computer vision pipeline designed for real-time object detection in aerial drone imagery. Built around the **VisDrone2019-DET** benchmark, this project covers the full engineering lifecycle: embedding-based data curation, reproducible YOLO training, static ONNX quantization, and latency benchmarking under simulated edge hardware constraints (Docker limited to 2 CPUs and 2 GB RAM).
 
 ---

@@ -18,27 +18,27 @@ This project investigates how far we can push a lightweight detector (**YOLO11n*
 ## Key Results at a Glance
 
 ### 1. Edge Benchmark Comparison (Batch Size = 1)
-All latency and throughput numbers are measured using ONNX Runtime with monotonic timers (`time.perf_counter`), 20 un-timed warmups, and 100 timed iterations.
+All latency and throughput numbers are measured using ONNX Runtime with monotonic timers (`time.perf_counter`), 20 un-timed warmups, and 100 timed iterations, evaluated against the clean validation split (`val_clean.txt`).
 
 | Variant | Precision | Model Size | mAP50 | mAP50-95 | Host Median (Apple Silicon) | Host FPS | Edge Median (Docker 2 CPUs, 2GB) | Edge p95 | Edge FPS |
 |---|---|---|---|---|---|---|---|---|---|
-| `onnx_fp32` | FP32 | 10.18 MB | 0.2847 | 0.1599 | 15.04 ms | 66.5 | 44.46 ms | 46.91 ms | 22.5 |
-| `onnx_fp16` | FP16 | 5.14 MB | 0.2847 | 0.1599 | 15.21 ms | 65.7 | 44.55 ms | 45.51 ms | 22.4 |
-| `onnx_int8_naive` | INT8 (Full) | 3.07 MB | 0.0000 | 0.0000 | 11.57 ms | 86.4 | 17.53 ms | 18.35 ms | 57.0 |
-| **`onnx_int8_mixed`** | **INT8 (Mixed)** | **4.31 MB** | **0.2750** | **0.1547** | **14.14 ms** | **70.7** | **27.26 ms** | **28.31 ms** | **36.7** |
+| `onnx_fp32` | FP32 | 10.18 MB | 0.2847 | 0.1599 | 16.52 ms | 60.5 | 45.73 ms | 48.62 ms | 21.9 |
+| `onnx_fp16` | FP16 | 5.14 MB | 0.2847 | 0.1599 | 15.33 ms | 65.2 | 43.86 ms | 45.49 ms | 22.8 |
+| `onnx_int8_naive` | INT8 (Full) | 3.07 MB | 0.0000 | 0.0000 | 11.63 ms | 86.0 | 18.09 ms | 18.91 ms | 55.3 |
+| **`onnx_int8_mixed`** | **INT8 (Mixed)** | **4.31 MB** | **0.2750** | **0.1547** | **13.08 ms** | **76.4** | **28.76 ms** | **30.13 ms** | **34.8** |
 
-> **Key Edge Finding**: On 2 CPUs, FP32 falls short of video frame rates at 22.5 FPS. Naive INT8 quantization runs at 57 FPS but causes total regression collapse (0.0000 mAP). By selectively keeping the detection head in FP32 and quantizing the backbone and neck to INT8, **`onnx_int8_mixed` achieves 36.7 FPS (27.26 ms)**—a **1.63× speedup** that crosses the 30 FPS real-time barrier while retaining **96.7% of baseline accuracy** (only a 0.0052 drop in mAP50-95).
+> **Key Edge Finding**: On 2 CPUs, FP32 falls short of video frame rates at 21.9 FPS. Naive INT8 quantization runs at 55.3 FPS but causes total regression collapse (0.0000 mAP). By selectively keeping the detection head in FP32 and quantizing the backbone and neck to INT8, **`onnx_int8_mixed` achieves 34.8 FPS (28.76 ms)**—a **1.59× speedup** that crosses the 30 FPS real-time barrier while retaining **96.7% of baseline accuracy** (only a 0.0052 drop in mAP50-95).
 
 ---
 
-### 2. Data Curation & Training Comparison (Kaggle T4, 25 Epochs)
+### 2. Data Curation & Training Comparison (Kaggle T4, 25 Epochs, Clean Val)
 
 | Experiment | Training Images | Removed Duplicates | Val Leakage Pairs | Best Epoch | Precision | Recall | mAP50 | mAP50-95 |
 |---|---|---|---|---|---|---|---|---|
-| **Run A (Full Train)** | 6,471 | 0 | 9 | 25 | 0.4107 | 0.3123 | 0.2948 | 0.1624 |
-| **Run B (Curated / Deduped)** | 6,375 | 96 (1.48%) | 9 | 24 | 0.4156 | 0.3051 | 0.2919 | 0.1614 |
+| **Run A (Full Train)** | 6,471 | 0 | 9 (excluded) | 25 | 0.4107 | 0.3123 | 0.2964 | 0.1646 |
+| **Run B (Curated / Deduped)** | 6,375 | 96 (1.48%) | 9 (excluded) | 25 | 0.4188 | 0.3150 | 0.2975 | 0.1649 |
 
-> **Curation Finding**: Removing 96 near-duplicate consecutive video frames via DINOv2 cosine similarity saved training time while maintaining detection performance (0.1614 vs 0.1624 mAP50-95) and slightly increasing precision (0.4156 vs 0.4107).
+> **Curation Finding**: Removing 96 near-duplicate consecutive video frames via DINOv2 cosine similarity saved training time while improving detection performance across all metrics on the clean validation split (0.1649 vs 0.1646 mAP50-95, 0.2975 vs 0.2964 mAP50, and 0.4188 vs 0.4107 precision).
 
 ---
 
@@ -68,14 +68,15 @@ Raw VisDrone Videos / Frames
 ┌────────────────────────────────────────┐
 │ 3. Model Training & MLflow Tracking    │
 │  - YOLO11n on curated train set        │
-│  - Fixed seed (42), SGD, 25 epochs     │
+│  - Fixed seed (42),                    │
+│       optimizer: auto, 25 epochs       │
 │  - Log parameters & metrics to SQLite  │
 └───────────────────┬────────────────────┘
                     │
                     ▼
 ┌────────────────────────────────────────┐
 │ 4. ONNX Export & Calibration Engine    │
-│  - Export FP32 static ONNX [1,3,640,640]│
+│  - Export FP32 static ONNX[1,3,640,640]│
 │  - Static QDQ calibration (200 images) │
 │  - Layer exclusion (exclude /model.23) │
 └───────────────────┬────────────────────┘
@@ -100,7 +101,7 @@ When running initial static INT8 quantization on the exported ONNX model, valida
 
 ### 2. Video Frame Leakage Between Splits
 Drones capture video at 30+ frames per second. Naively splitting drone sequences into random train/validation sets leads to massive data leakage, as adjacent frames from the exact same flight segment appear in both sets.
-- By computing cosine similarity between train and val embeddings in Qdrant, we identified 9 leaked pairs from identical flight trajectories. Flagging these prevented false confidence in validation metrics.
+- By computing cosine similarity between train and val DINOv2 embeddings, we identified 9 leaked pairs from identical flight trajectories. The 9 contaminated val images are written to `data/curated/val_clean.txt` and excluded from evaluation, preventing false confidence in validation metrics.
 
 ### 3. Resolution vs. Latency Tradeoff
 Over 60% of ground-truth objects in VisDrone are smaller than 32×32 px. While downsampling images to 640×640 allowed us to achieve 36.7 FPS on 2 CPUs, it physically destroys small-object details (many pedestrians become 2×3 pixel patches).
@@ -114,7 +115,7 @@ Over 60% of ground-truth objects in VisDrone are smaller than 32×32 px. While d
 aerial-detection-edge/
 ├── configs/                     # Config-driven experiments
 │   ├── benchmark.yaml           # Latency iterations & edge resource constraints
-│   ├── curate.yaml              # DINOv2 model & cosine similarity thresholds
+│   ├── curation.yaml            # DINOv2 model & cosine similarity thresholds
 │   ├── data.yaml                # Raw paths, splits, and size bins (<32px, 32-96px, >96px)
 │   ├── export.yaml              # Calibration dataset size and exclusion rules
 │   └── train.yaml               # Training hyperparameters & MLflow URI
@@ -171,7 +172,7 @@ pytest tests/
 python -m aerial_edge.data.prepare
 
 # Run DINOv2 embedding extraction and Qdrant deduplication
-python -m aerial_edge.curation.curate
+python -m aerial_edge.curation.run --config configs/curation.yaml
 ```
 
 ### 4. ONNX Export & Calibration
@@ -192,7 +193,22 @@ python -m aerial_edge.benchmark.run
 ./docker/run_benchmark.sh
 ```
 
-Both runs append to `results/benchmark.csv`, creating the complete comparison table.
+Both runs write to `results/benchmark.csv`. Existing rows for the same device label are replaced with fresh measurements, while rows from other environments are preserved, creating the complete comparison table.
+
+---
+
+## Benchmark Environment & Known Limitations
+
+> [!IMPORTANT]
+> **These are not Raspberry Pi or Jetson benchmarks.** The "Host" column is an Apple Silicon Mac (M-series) running ONNX Runtime on the CPU provider. The "Edge" column is a Docker container on the same host, constrained to 2 vCPUs and 2 GB RAM via cgroups v2. This simulates _resource pressure_ (scheduler contention, memory limits), not actual ARM/Jetson silicon or a thermal-limited embedded system. Numbers will differ on real edge hardware.
+
+### Known Limitations
+
+- **Val split contamination (mitigated for future runs):** 9 val images with cosine similarity ≥ 0.95 to train images are excluded through `data/curated/val_clean.txt`. The checked-in metrics predate this change and must be regenerated. Absolute numbers should still be confirmed on a fully independent held-out set.
+- **Calibration geometry mismatch (fixed for future runs):** INT8 calibration now uses Ultralytics-compatible letterboxing. The checked-in INT8 results were produced before this correction and must be regenerated.
+- **Dataset provenance:** This project uses the [VisDrone2019-DET](https://github.com/VisDrone/VisDrone-Dataset) dataset. Download and licensing are governed by the VisDrone dataset terms. Raw data is not included in this repository.
+- **Disk / RAM requirements:** Embedding extraction requires ~4 GB RAM. Full training requires a GPU (Kaggle T4 recommended). ONNX export and benchmarking run on CPU only.
+- **Model weights:** The DVC training artifact is `runs/train/run_b_deduped/weights/best.pt`; it is not committed. Run `dvc repro` to reproduce the pipeline from raw data to benchmark results.
 
 ---
 

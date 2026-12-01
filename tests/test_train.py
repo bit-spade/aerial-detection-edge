@@ -39,3 +39,23 @@ def test_generate_dataset_yaml_structure() -> None:
         assert len(data["names"]) == 10
         assert data["names"][0] == VISDRONE_CLASSES[0]
         assert data["names"][9] == VISDRONE_CLASSES[9]
+
+
+def test_generate_dataset_yaml_accepts_clean_validation_list() -> None:
+    """A generated dataset YAML must preserve an explicit clean-val image list."""
+    with TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        yaml_path = tmp_path / "visdrone_clean.yaml"
+        clean_val_list = tmp_path / "val_clean.txt"
+
+        generate_dataset_yaml(
+            output_yaml_path=yaml_path,
+            dataset_root=tmp_path / "dataset",
+            train_spec="images/train",
+            val_spec=clean_val_list,
+        )
+
+        with open(yaml_path, encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+
+        assert data["val"] == str(clean_val_list)

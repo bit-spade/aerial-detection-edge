@@ -1,9 +1,9 @@
 variant,device,model_size_mb,mAP50,mAP50-95,median_ms,p95_ms,fps
-onnx_fp32,host CPU (Apple Silicon ARM64),10.1779,0.2847,0.1599,15.04,17.3,66.5
-onnx_fp16,host CPU (Apple Silicon ARM64),5.1403,0.2847,0.1599,15.21,16.88,65.7
-onnx_int8_naive,host CPU (Apple Silicon ARM64),3.0676,0.0,0.0,11.57,15.25,86.4
-onnx_int8_mixed,host CPU (Apple Silicon ARM64),4.3116,0.275,0.1547,14.14,17.76,70.7
-onnx_fp32,"simulated edge (Docker 2 CPUs, 2GB RAM)",10.1779,0.2847,0.1599,44.46,46.91,22.5
-onnx_fp16,"simulated edge (Docker 2 CPUs, 2GB RAM)",5.1403,0.2847,0.1599,44.55,45.51,22.4
-onnx_int8_naive,"simulated edge (Docker 2 CPUs, 2GB RAM)",3.0676,0.0,0.0,17.53,18.35,57.0
-onnx_int8_mixed,"simulated edge (Docker 2 CPUs, 2GB RAM)",4.3116,0.275,0.1547,27.26,28.31,36.7
+onnx_fp32,host CPU (Apple Silicon ARM64),10.1779,0.2847,0.1599,16.52,20.41,60.5
+onnx_fp16,host CPU (Apple Silicon ARM64),5.1403,0.2847,0.1599,15.33,17.31,65.2
+onnx_int8_naive,host CPU (Apple Silicon ARM64),3.0676,0.0,0.0,11.63,15.31,86.0
+onnx_int8_mixed,host CPU (Apple Silicon ARM64),4.3116,0.275,0.1547,13.08,16.9,76.4
+onnx_fp32,"simulated edge (Docker 2 CPUs, 2GB RAM)",10.1779,0.2847,0.1599,45.73,48.62,21.9
+onnx_fp16,"simulated edge (Docker 2 CPUs, 2GB RAM)",5.1403,0.2847,0.1599,43.86,45.49,22.8
+onnx_int8_naive,"simulated edge (Docker 2 CPUs, 2GB RAM)",3.0676,0.0,0.0,18.09,18.91,55.3
+onnx_int8_mixed,"simulated edge (Docker 2 CPUs, 2GB RAM)",4.3116,0.275,0.1547,28.76,30.13,34.8

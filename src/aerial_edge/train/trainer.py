@@ -70,7 +70,19 @@ def run_training(
     project_dir.mkdir(parents=True, exist_ok=True)
 
     # Generate dynamic dataset YAML
-    dataset_root = Path("data/processed/VisDrone2019-DET")
+    dataset_root = Path(
+        config.get("dataset", {}).get("processed_dir", "data/processed/VisDrone2019-DET")
+    )
+    val_spec_raw = config.get("dataset", {}).get("val_list", "images/val")
+    # If val_list points to a .txt file, resolve it to an absolute path so
+    # Ultralytics does not incorrectly prepend the dataset_root to it.
+    # Relative folder specs (e.g. "images/val") are left as-is so YOLO
+    # resolves them against 'path' in the generated YAML as expected.
+    if str(val_spec_raw).endswith(".txt"):
+        val_spec: str | Path = Path(val_spec_raw).resolve()
+    else:
+        val_spec = val_spec_raw
+
     if train_list:
         train_spec = Path(train_list).resolve()
         effective_run_name = run_name or "run_b_deduped"
@@ -83,7 +95,7 @@ def run_training(
         output_yaml_path=data_yaml_path,
         dataset_root=dataset_root,
         train_spec=train_spec,
-        val_spec="images/val",
+        val_spec=val_spec,
     )
 
     # MLflow Setup

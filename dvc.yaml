@@ -4,6 +4,7 @@ stages:
     deps:
       - configs/data.yaml
       - src/aerial_edge/data/
+      - data/raw/VisDrone2019-DET
     outs:
       - results/dataset_stats.csv
 
@@ -12,25 +13,53 @@ stages:
     deps:
       - configs/curation.yaml
       - src/aerial_edge/curation/
+      - data/processed/VisDrone2019-DET
     outs:
+      - data/curated/train_full.txt
+      - data/curated/train_deduped.txt
+      - data/curated/val_clean.txt
       - results/removed_duplicates.csv
       - results/rarest_samples.csv
+      - results/val_leakage_pairs.csv
 
   train:
-    cmd: python -m aerial_edge.train.run --config configs/train.yaml
+    cmd: >-
+      python -m aerial_edge.train.run --config configs/train.yaml
+      --train-list data/curated/train_deduped.txt --out-dir runs/train
+      --run-name run_b_deduped
     deps:
       - configs/train.yaml
       - src/aerial_edge/train/
+      - data/processed/VisDrone2019-DET
+      - data/curated/train_deduped.txt
+      - data/curated/val_clean.txt
+    outs:
+      - runs/train/run_b_deduped/weights/best.pt
 
   export:
-    cmd: python -m aerial_edge.export.run --config configs/train.yaml
+    cmd: python -m aerial_edge.export.run --config configs/export.yaml
     deps:
+      - configs/export.yaml
       - src/aerial_edge/export/
+      - runs/train/run_b_deduped/weights/best.pt
+      - data/curated/train_deduped.txt
+      - data/curated/val_clean.txt
+    outs:
+      - models/best.onnx
+      - models/best_fp16.onnx
+      - models/best_int8_naive.onnx
+      - models/best_int8_mixed.onnx
+      - results/quantization_accuracy.csv
 
   benchmark:
     cmd: python -m aerial_edge.benchmark.run --config configs/benchmark.yaml
     deps:
       - configs/benchmark.yaml
       - src/aerial_edge/benchmark/
+      - models/best.onnx
+      - models/best_fp16.onnx
+      - models/best_int8_naive.onnx
+      - models/best_int8_mixed.onnx
+      - results/quantization_accuracy.csv
     outs:
       - results/benchmark.csv

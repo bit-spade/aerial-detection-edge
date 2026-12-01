@@ -1,0 +1,23 @@
+# Export and quantization configuration
+model:
+  weights: "runs/train/run_b_deduped/weights/best.pt"
+  imgsz: 640
+  device: "cpu"
+
+export:
+  onnx_fp32: "models/best.onnx"
+  onnx_fp16: "models/best_fp16.onnx"
+  onnx_int8_naive: "models/best_int8_naive.onnx"
+  onnx_int8_mixed: "models/best_int8_mixed.onnx"
+
+calibration:
+  train_list: "data/curated/train_deduped.txt"
+  n_images: 200
+
+output:
+  accuracy_csv: "results/quantization_accuracy.csv"
+  data_yaml: "runs/train/visdrone_run_b_deduped.yaml"
+
+dataset:
+  processed_dir: "data/processed/VisDrone2019-DET"
+  val_list: "data/curated/val_clean.txt"

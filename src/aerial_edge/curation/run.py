@@ -28,7 +28,9 @@ def run_curation(config_path: Path) -> None:
     with open(config_path, encoding="utf-8") as f:
         config = yaml.safe_load(f)
 
-    processed_dir = Path("data/processed/VisDrone2019-DET")
+    processed_dir = Path(
+        config.get("dataset", {}).get("processed_dir", "data/processed/VisDrone2019-DET")
+    )
     train_img_dir = processed_dir / "images" / "train"
     val_img_dir = processed_dir / "images" / "val"
 
@@ -36,6 +38,8 @@ def run_curation(config_path: Path) -> None:
     val_paths = sorted(val_img_dir.glob("*.jpg"))
 
     print(f"Found {len(train_paths)} train images and {len(val_paths)} val images.")
+    curated_data_dir = Path("data/curated")
+    curated_data_dir.mkdir(parents=True, exist_ok=True)
 
     # 1. Embeddings extraction & caching
     cache_dir = Path(config["embedding"]["cache_dir"])
@@ -63,12 +67,13 @@ def run_curation(config_path: Path) -> None:
     # 2. Index in Qdrant Local Mode
     qdrant_cfg = config["qdrant"]
     print(f"Indexing train embeddings in local Qdrant ({qdrant_cfg['storage_path']})...")
-    build_or_load_index(
+    client = build_or_load_index(
         storage_path=Path(qdrant_cfg["storage_path"]),
         collection_name=qdrant_cfg["collection_name"],
         embeddings=train_embeds,
         filenames=train_files,
         recreate=True,
+        distance=qdrant_cfg.get("distance", "Cosine"),
     )
 
     # 3. Near-duplicate removal in train split
@@ -78,6 +83,8 @@ def run_curation(config_path: Path) -> None:
         embeddings=train_embeds,
         filenames=train_files,
         similarity_threshold=threshold,
+        client=client,
+        collection_name=qdrant_cfg["collection_name"],
     )
     print(
         f"Identified {len(removed_dupes)} duplicate images to remove ({len(duplicate_pairs)} duplicate pairs)."
@@ -103,12 +110,31 @@ def run_curation(config_path: Path) -> None:
         val_embeddings=val_embeds,
         val_filenames=val_files,
         similarity_threshold=leakage_thresh,
+        client=client,
+        collection_name=qdrant_cfg["collection_name"],
     )
     print(f"Found {len(leakage_pairs)} val images with near-duplicates in train set.")
     leakage_df = pd.DataFrame(leakage_pairs)
     leakage_csv = Path("results/val_leakage_pairs.csv")
     leakage_df.to_csv(leakage_csv, index=False)
     print(f"Saved leakage report to {leakage_csv}")
+
+    # Remove leaked val images so they cannot contaminate evaluation metrics.
+    # Keeping them in the val split would cause the model to be evaluated on images
+    # it has effectively "seen" (near-duplicates exist in train), inflating reported mAP.
+    leaked_val_names: set[str] = {pair["val_image"] for pair in leakage_pairs}
+    clean_val_paths = [p for p in val_paths if p.name not in leaked_val_names]
+    clean_val_list_path = curated_data_dir / "val_clean.txt"
+    clean_val_list_path.write_text(
+        "\n".join(str(p) for p in clean_val_paths) + "\n", encoding="utf-8"
+    )
+    if leaked_val_names:
+        print(
+            f"Removed {len(leaked_val_names)} leaked val images. "
+            f"Clean val list ({len(clean_val_paths)} images) saved to {clean_val_list_path}"
+        )
+    else:
+        print(f"No val leakage found — clean val list saved to {clean_val_list_path}.")
 
     # 5. Rare cases mining
     k = int(config["curation"]["outlier_k"])
@@ -131,9 +157,6 @@ def run_curation(config_path: Path) -> None:
     print(f"Saved 50 rarest contact sheet to {contact_sheet_path}")
 
     # 6. Save image lists for training (full and deduped)
-    curated_data_dir = Path("data/curated")
-    curated_data_dir.mkdir(parents=True, exist_ok=True)
-
     full_train_list = [str(train_img_dir / fname) for fname in train_files]
     deduped_set = set(train_files) - set(removed_dupes)
     deduped_train_list = [

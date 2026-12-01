@@ -14,17 +14,27 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from PIL import Image
+from qdrant_client import QdrantClient
+
+from aerial_edge.curation.index import search_nearest
 
 
 def find_near_duplicates(
     embeddings: np.ndarray,
     filenames: list[str],
     similarity_threshold: float = 0.95,
+    client: QdrantClient | None = None,
+    collection_name: str = "visdrone_train",
 ) -> tuple[list[str], list[float], list[dict[str, Any]]]:
     """Identify near-duplicate images within the training split.
 
-    Uses cosine similarity (dot product on normalized embeddings).
-    For each image i, finds images j > i with similarity >= threshold.
+    When a QdrantClient is provided the search is delegated to the index (O(N log N)),
+    replacing the previous dense NumPy dot-product approach (O(N²)) that made Qdrant
+    effectively unused and would not scale to larger datasets.
+
+    Falls back to brute-force NumPy only when no client is supplied (e.g. unit tests
+    that don't spin up Qdrant).
+
     Returns:
         removed_filenames: unique set of duplicate images to drop.
         nearest_sims: maximum similarity to any OTHER image for each sample (for histogram).
@@ -34,43 +44,66 @@ def find_near_duplicates(
     if n <= 1:
         return [], [], []
 
-    # Compute similarity matrix in blocks to manage memory
-    # Cosine similarity between normalized vectors = dot product
     removed_set: set[str] = set()
     nearest_sims: list[float] = []
     duplicate_pairs: list[dict[str, Any]] = []
 
-    block_size = 500
-    for i in range(0, n, block_size):
-        end_i = min(i + block_size, n)
-        sim_block = np.dot(embeddings[i:end_i], embeddings.T)  # (block_size, n)
-
-        for local_idx in range(end_i - i):
-            global_i = i + local_idx
-            # Exclude self-similarity
-            row = sim_block[local_idx].copy()
-            row[global_i] = -1.0
-            max_sim = float(np.max(row))
+    if client is not None:
+        # --- Qdrant path: one ANN query per image, limit=2 (self + nearest neighbour) ---
+        for idx, fname in enumerate(filenames):
+            # limit=2 so we always get at least one result that is not self
+            hits = search_nearest(
+                client=client,
+                collection_name=collection_name,
+                query_vector=embeddings[idx],
+                limit=2,
+            )
+            # The index contains the query image itself; skip it
+            others = [h for h in hits if h["filename"] != fname]
+            max_sim = float(others[0]["score"]) if others else 0.0
             nearest_sims.append(max_sim)
 
-            # Check duplicates with higher indices (j > global_i)
-            # If global_i is already marked for removal, skip propagating from it
-            if filenames[global_i] in removed_set:
-                continue
+            if max_sim >= similarity_threshold and fname not in removed_set:
+                neighbour = others[0]["filename"]
+                if neighbour not in removed_set:
+                    removed_set.add(neighbour)
+                    duplicate_pairs.append(
+                        {
+                            "original": fname,
+                            "duplicate": neighbour,
+                            "similarity": round(max_sim, 4),
+                        }
+                    )
+    else:
+        # --- Fallback: brute-force NumPy (kept for small-scale unit tests) ---
+        block_size = 500
+        for i in range(0, n, block_size):
+            end_i = min(i + block_size, n)
+            sim_block = np.dot(embeddings[i:end_i], embeddings.T)
 
-            for global_j in range(global_i + 1, n):
-                sim = float(sim_block[local_idx, global_j])
-                if sim >= similarity_threshold:
-                    dup_name = filenames[global_j]
-                    if dup_name not in removed_set:
-                        removed_set.add(dup_name)
-                        duplicate_pairs.append(
-                            {
-                                "original": filenames[global_i],
-                                "duplicate": dup_name,
-                                "similarity": round(sim, 4),
-                            }
-                        )
+            for local_idx in range(end_i - i):
+                global_i = i + local_idx
+                row = sim_block[local_idx].copy()
+                row[global_i] = -1.0
+                max_sim = float(np.max(row))
+                nearest_sims.append(max_sim)
+
+                if filenames[global_i] in removed_set:
+                    continue
+
+                for global_j in range(global_i + 1, n):
+                    sim = float(sim_block[local_idx, global_j])
+                    if sim >= similarity_threshold:
+                        dup_name = filenames[global_j]
+                        if dup_name not in removed_set:
+                            removed_set.add(dup_name)
+                            duplicate_pairs.append(
+                                {
+                                    "original": filenames[global_i],
+                                    "duplicate": dup_name,
+                                    "similarity": round(sim, 4),
+                                }
+                            )
 
     return sorted(removed_set), nearest_sims, duplicate_pairs
 
@@ -81,25 +114,48 @@ def check_val_leakage(
     val_embeddings: np.ndarray,
     val_filenames: list[str],
     similarity_threshold: float = 0.95,
+    client: QdrantClient | None = None,
+    collection_name: str = "visdrone_train",
 ) -> list[dict[str, Any]]:
-    """Check for train-val contamination by finding val images with near-duplicates in train."""
+    """Check for train-val contamination by finding val images with near-duplicates in train.
+
+    When a QdrantClient backed by the train index is provided, each val embedding is
+    queried against the index (ANN search). Otherwise falls back to the dense NumPy
+    dot-product matrix, which does not scale.
+    """
     leakage_pairs: list[dict[str, Any]] = []
-    # Dot product between val and train: (N_val, N_train)
-    sim_matrix = np.dot(val_embeddings, train_embeddings.T)
 
-    for val_idx, val_name in enumerate(val_filenames):
-        row = sim_matrix[val_idx]
-        best_train_idx = int(np.argmax(row))
-        best_sim = float(row[best_train_idx])
-
-        if best_sim >= similarity_threshold:
-            leakage_pairs.append(
-                {
-                    "val_image": val_name,
-                    "nearest_train_image": train_filenames[best_train_idx],
-                    "similarity": round(best_sim, 4),
-                }
+    if client is not None:
+        for val_idx, val_name in enumerate(val_filenames):
+            hits = search_nearest(
+                client=client,
+                collection_name=collection_name,
+                query_vector=val_embeddings[val_idx],
+                limit=1,
             )
+            if hits and hits[0]["score"] >= similarity_threshold:
+                leakage_pairs.append(
+                    {
+                        "val_image": val_name,
+                        "nearest_train_image": hits[0]["filename"],
+                        "similarity": round(hits[0]["score"], 4),
+                    }
+                )
+    else:
+        # Fallback: dense NumPy dot product (val × train)
+        sim_matrix = np.dot(val_embeddings, train_embeddings.T)
+        for val_idx, val_name in enumerate(val_filenames):
+            row = sim_matrix[val_idx]
+            best_train_idx = int(np.argmax(row))
+            best_sim = float(row[best_train_idx])
+            if best_sim >= similarity_threshold:
+                leakage_pairs.append(
+                    {
+                        "val_image": val_name,
+                        "nearest_train_image": train_filenames[best_train_idx],
+                        "similarity": round(best_sim, 4),
+                    }
+                )
 
     return leakage_pairs
 

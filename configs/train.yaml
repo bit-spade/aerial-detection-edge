@@ -1,6 +1,10 @@
 # Model training configuration for Kaggle GPU runner
 seed: 42
 
+dataset:
+  processed_dir: "data/processed/VisDrone2019-DET"
+  val_list: "data/curated/val_clean.txt"
+
 model:
   architecture: "yolo11n.pt"  # Ultralytics lightweight backbone for edge targets
   imgsz: 640

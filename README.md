@@ -211,8 +211,8 @@ Both runs write to `results/benchmark.csv`. Existing rows for the same device la
 
 ### Known Limitations
 
-- **Val split contamination (mitigated for future runs):** 9 val images with cosine similarity ≥ 0.95 to train images are excluded through `data/curated/val_clean.txt`. The checked-in metrics predate this change and must be regenerated. Absolute numbers should still be confirmed on a fully independent held-out set.
-- **Calibration geometry mismatch (fixed for future runs):** INT8 calibration now uses Ultralytics-compatible letterboxing. The checked-in INT8 results were produced before this correction and must be regenerated.
+- **Val split contamination (mitigated):** 9 val images with cosine similarity ≥ 0.95 to train images are excluded via `data/curated/val_clean.txt`. All checked-in training and ONNX evaluation metrics are evaluated on this clean validation split. Absolute numbers should still be confirmed on a fully independent held-out set.
+- **Calibration geometry mismatch (fixed):** INT8 calibration uses Ultralytics-compatible letterboxing. All checked-in INT8 results were calibrated and evaluated after this correction.
 - **Dataset provenance:** This project uses the [VisDrone2019-DET](https://github.com/VisDrone/VisDrone-Dataset) dataset. Download and licensing are governed by the VisDrone dataset terms. Raw data is not included in this repository.
 - **Disk / RAM requirements:** Embedding extraction requires ~4 GB RAM. Full training requires a GPU (Kaggle T4 recommended). ONNX export and benchmarking run on CPU only.
 - **Model weights:** The DVC training artifact is `runs/train/run_b_deduped/weights/best.pt`; it is not committed. Run `dvc repro` to reproduce the pipeline from raw data to benchmark results.

@@ -34,7 +34,7 @@ All latency and throughput numbers are measured using ONNX Runtime with monotoni
 | `onnx_int8_naive` | INT8 (Full) | 3.07 MB | 0.0000 | 0.0000 | 11.63 ms | 86.0 | 18.09 ms | 18.91 ms | 55.3 |
 | **`onnx_int8_mixed`** | **INT8 (Mixed)** | **4.31 MB** | **0.2750** | **0.1547** | **13.08 ms** | **76.4** | **28.76 ms** | **30.13 ms** | **34.8** |
 
-> **Key Edge Finding**: On 2 CPUs, FP32 falls short of video frame rates at 21.9 FPS. Naive INT8 quantization runs at 55.3 FPS but causes total regression collapse (0.0000 mAP). By selectively keeping the detection head in FP32 and quantizing the backbone and neck to INT8, **`onnx_int8_mixed` achieves 34.8 FPS (28.76 ms)**—a **1.59× speedup** that crosses the 30 FPS real-time barrier while retaining **96.7% of baseline accuracy** (only a 0.0052 drop in mAP50-95).
+> **Key Edge Finding**: On 2 CPUs, FP32 falls short of video frame rates at 21.9 FPS. Naive INT8 quantization runs at 55.3 FPS but causes total regression collapse (0.0000 mAP). By selectively keeping the detection head in FP32 and quantizing the backbone and neck to INT8, **`onnx_int8_mixed` achieves 34.8 FPS (28.76 ms)**—a **1.59× speedup** that crosses the 30 FPS real-time barrier while retaining **96.7% of baseline accuracy** (only a 0.0052 drop in mAP50-95). *(Note: ONNX FP32 scores 0.2847 mAP50 vs. 0.2975 for PyTorch Run B because PyTorch validation uses rectangular batching (`rect=True`) during training, whereas the exported ONNX model is evaluated at fixed `640×640` square inputs.)*
 
 ---
 
@@ -45,7 +45,7 @@ All latency and throughput numbers are measured using ONNX Runtime with monotoni
 | **Run A (Full Train)** | 6,471 | 0 | 9 (excluded) | 25 | 0.4107 | 0.3123 | 0.2964 | 0.1646 |
 | **Run B (Curated / Deduped)** | 6,375 | 96 (1.48%) | 9 (excluded) | 25 | 0.4188 | 0.3150 | 0.2975 | 0.1649 |
 
-> **Curation Finding**: Removing 96 near-duplicate consecutive video frames via DINOv2 cosine similarity saved training time while improving detection performance across all metrics on the clean validation split (0.1649 vs 0.1646 mAP50-95, 0.2975 vs 0.2964 mAP50, and 0.4188 vs 0.4107 precision).
+> **Curation Finding**: Removing 96 near-duplicate consecutive video frames via DINOv2 cosine similarity saved training time while achieving the **same accuracy with 1.5% fewer images** on the clean validation split (0.1649 vs 0.1646 mAP50-95 from a single seed—no measurable difference).
 
 ---
 
@@ -104,14 +104,14 @@ Raw VisDrone Videos / Frames
 ### 1. The INT8 Detection Head Collapse (0.0000 mAP)
 When running initial static INT8 quantization on the exported ONNX model, validation mAP dropped to flat zero.
 - **Root Cause**: YOLO detection heads (`/model.23` in YOLO11) output direct bounding-box center offsets (`cx, cy`) and dimensions (`w, h`) across multi-scale feature strides (8, 16, 32). These regression values have high dynamic ranges and are extremely sensitive to quantization clipping. Forcing them into symmetric 8-bit integers (`[-128, 127]`) collapsed all predicted coordinates to zero.
-- **Solution**: Implemented selective node exclusion in `src/aerial_edge/export/quantize.py`. We extract all operator nodes associated with `/model.23` and keep them in FP32, while allowing all convolutional layers in the backbone and PAN-FPN neck to be quantized to INT8. This recovered mAP from 0.0000 back to 0.1547 (within 0.5% of baseline) while keeping the 38.7% latency reduction.
+- **Solution**: Implemented selective node exclusion in `src/aerial_edge/export/quantize.py`. All operator nodes associated with `/model.23` were extracted and kept in FP32, while allowing all convolutional layers in the backbone and PAN-FPN neck to be quantized to INT8. This recovered mAP from 0.0000 back to 0.1547 (within 0.5% of baseline) while keeping the 37.1% latency reduction.
 
 ### 2. Video Frame Leakage Between Splits
 Drones capture video at 30+ frames per second. Naively splitting drone sequences into random train/validation sets leads to massive data leakage, as adjacent frames from the exact same flight segment appear in both sets.
-- By computing cosine similarity between train and val DINOv2 embeddings, we identified 9 leaked pairs from identical flight trajectories. The 9 contaminated val images are written to `data/curated/val_clean.txt` and excluded from evaluation, preventing false confidence in validation metrics.
+- By computing cosine similarity between train and val DINOv2 embeddings, 9 leaked pairs were identified 9 from identical flight trajectories. The 9 contaminated val images are written to `data/curated/val_clean.txt` and excluded from evaluation, preventing false confidence in validation metrics.
 
 ### 3. Resolution vs. Latency Tradeoff
-Over 60% of ground-truth objects in VisDrone are smaller than 32×32 px. While downsampling images to 640×640 allowed us to achieve 36.7 FPS on 2 CPUs, it physically destroys small-object details (many pedestrians become 2×3 pixel patches).
+Over 60% of ground-truth objects in VisDrone are smaller than 32×32 px. While downsampling images to 640×640 allowed achieving 34.8 FPS on 2 CPUs, it physically destroys small-object details (many pedestrians become 2×3 pixel patches).
 - **Future Extension**: For deployment on hardware with dedicated NPUs/GPUs (such as an NVIDIA Jetson Orin Nano), the logical progression is to implement **SAHI (Slicing Aided Hyper Inference)** or train at 1280×1280 resolution. Slicing maintains high resolution for tiny targets without resizing artifacts.
 
 ---
@@ -154,7 +154,7 @@ This project uses [uv](https://github.com/astral-sh/uv) for fast, deterministic 
 
 ```bash
 # Clone the repository
-git clone https://github.com/andriipikuza/aerial-detection-edge.git
+git clone https://github.com/bit-spade/aerial-detection-edge.git
 cd aerial-detection-edge
 
 # Create virtual environment and sync dependencies

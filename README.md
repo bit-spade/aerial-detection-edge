@@ -103,7 +103,7 @@ Raw VisDrone Videos / Frames
 
 ### 1. The INT8 Detection Head Collapse (0.0000 mAP)
 When running initial static INT8 quantization on the exported ONNX model, validation mAP dropped to flat zero.
-- **Root Cause**: YOLO detection heads (`/model.23` in YOLO11) output direct bounding-box center offsets (`cx, cy`) and dimensions (`w, h`) across multi-scale feature strides (8, 16, 32). These regression values have high dynamic ranges and are extremely sensitive to quantization clipping. Forcing them into symmetric 8-bit integers (`[-128, 127]`) collapsed all predicted coordinates to zero.
+- **Root Cause**: YOLO detection heads (`/model.23` in YOLO11) concatenate bounding-box coordinates (`0–640` px) and class confidence scores (`0.0–1.0`) into a single `(1, 14, 8400)` output tensor. Quantizing the head with a single shared INT8 scale causes the large box-coordinate range to dominate the scale, rounding all class scores down to `0.0` (verified by inspecting the raw `best_int8_naive.onnx` output tensor).
 - **Solution**: Implemented selective node exclusion in `src/aerial_edge/export/quantize.py`. All operator nodes associated with `/model.23` were extracted and kept in FP32, while allowing all convolutional layers in the backbone and PAN-FPN neck to be quantized to INT8. This recovered mAP from 0.0000 back to 0.1547 (within 0.5% of baseline) while keeping the 37.1% latency reduction.
 
 ### 2. Video Frame Leakage Between Splits
